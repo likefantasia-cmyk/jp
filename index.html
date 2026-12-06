@@ -877,6 +877,108 @@
     }
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    
+    /* Photo-to-Vocab Modal Styles */
+    .photo-dropzone {
+      border: 2px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      background: #FAF8F4;
+      padding: 24px 16px;
+      text-align: center;
+      transition: all 0.18s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .photo-dropzone.dragover {
+      border-color: var(--accent-indigo);
+      background: var(--accent-indigo-soft);
+    }
+    .photo-preview-wrap {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+    }
+    .photo-preview-wrap.has-img { display: flex; }
+    .photo-preview-img {
+      max-width: 100%;
+      max-height: 240px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      object-fit: contain;
+      background: #1F242D;
+    }
+    .photo-preview-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .photo-ocr-box {
+      background: #FAF8F4;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: var(--font-serif);
+      font-size: 14px;
+      line-height: 1.75;
+      color: var(--ink-primary);
+      max-height: 150px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      margin-top: 8px;
+    }
+    .photo-result-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 360px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .photo-item-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      background: var(--bg-card);
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .photo-item-card.checked {
+      border-color: var(--accent-indigo);
+      background: #FCFBF8;
+    }
+    .photo-item-card input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 3px;
+      accent-color: var(--accent-indigo);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .photo-item-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .badge-dup {
+      background: #EFECE6;
+      color: #6B665D;
+      font-weight: 600;
+    }
+
     @media (max-width: 820px) {
       .reading-layout { grid-template-columns: 1fr; }
       .side-inspector { position: static; }
@@ -948,6 +1050,7 @@
           </select>
         </div>
         <div class="action-group">
+          <button id="openPhotoModalBtn" class="btn btn-ai">📷 拍照識字</button>
           <button id="openBatchModalBtn" class="btn btn-ai">⚡ 批次 AI 生成</button>
           <button id="openAddModalBtn" class="btn btn-primary">＋ 新增單字 / 文法</button>
         </div>
@@ -1382,6 +1485,112 @@ service cloud.firestore {
     </div>
   </div>
 
+  <!-- MODAL 4: Photo / Screenshot to Vocab -->
+  <div id="photoModalBackdrop" class="modal-backdrop">
+    <div class="modal" style="max-width:720px;">
+      <div class="modal-header">
+        <h2>📷 拍照 / 截圖識字新增單字</h2>
+        <button class="btn btn-sm btn-icon" data-close-modal="photoModalBackdrop">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-banner">
+          拍下日文書頁、日劇字幕、路邊招牌或菜單，AI 會自動辨識畫面中的日文並整理成含<strong>假名、東京音調核、釋義與例句</strong>的單字卡，讓你勾選後一鍵存入雲端。
+        </div>
+
+        <!-- Hidden file inputs: camera (rear) and library -->
+        <input id="photoCameraInput" type="file" accept="image/*" capture="environment" style="display:none;" />
+        <input id="photoFileInput" type="file" accept="image/*" style="display:none;" />
+
+        <!-- Dropzone & Preview -->
+        <div id="photoDropZone" class="photo-dropzone">
+          <div id="photoEmptyPrompt" style="display:flex;flex-direction:column;align-items:center;gap:12px;">
+            <div style="font-size:32px;line-height:1;">📸</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+              <button id="triggerCameraBtn" class="btn btn-primary" type="button">📷 立即拍照</button>
+              <button id="triggerGalleryBtn" class="btn" type="button">🖼️ 選擇相簿 / 截圖</button>
+            </div>
+            <p style="font-size:12px;color:var(--ink-muted);">
+              手機點擊「立即拍照」會直接開啟相機；電腦可直接拖曳圖片至此，或按 <strong>Cmd+V / Ctrl+V</strong> 貼上截圖。
+            </p>
+          </div>
+
+          <div id="photoPreviewWrap" class="photo-preview-wrap">
+            <img id="photoPreviewImg" class="photo-preview-img" alt="預覽圖片" />
+            <div class="photo-preview-meta">
+              <span id="photoMetaInfo"></span>
+              <div style="display:flex;gap:6px;">
+                <button id="photoRetakeBtn" class="btn btn-sm" type="button">📷 重拍</button>
+                <button id="photoChangeBtn" class="btn btn-sm" type="button">🖼️ 換一張</button>
+                <button id="photoClearBtn" class="btn btn-sm btn-danger-ghost" type="button">清除</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Extraction Controls -->
+        <div class="form-grid">
+          <div class="field">
+            <label for="photoLevelScope">擷取難度篩選</label>
+            <select id="photoLevelScope" class="select">
+              <option value="N3_UP" selected>N3 以上重點單字與文法（推薦）</option>
+              <option value="N2_UP">N2～N1 進階詞彙與表現</option>
+              <option value="ALL">不限級別（抓取圖片中所有重點詞彙）</option>
+              <option value="CORE">精簡模式（只抓最核心 3～5 筆）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="photoMaxCount">單次最多擷取筆數</label>
+            <select id="photoMaxCount" class="select">
+              <option value="8">最多 8 筆</option>
+              <option value="15" selected>最多 15 筆</option>
+              <option value="25">最多 25 筆</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label for="photoHint">額外指示／出處（選填）</label>
+            <input id="photoHint" class="input" placeholder="例如：這是小說書頁、只抓動詞與慣用語、只看下方字幕" />
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-secondary);cursor:pointer;">
+            <input type="checkbox" id="photoUseOriginalEx" checked />
+            優先擷取圖片中的日文原句作為例句
+          </label>
+          <button id="runPhotoAiBtn" class="btn btn-ai" type="button" disabled>✨ 開始 AI 辨識圖片</button>
+        </div>
+
+        <div id="photoStatusText" style="font-size:13px;color:var(--accent-indigo);font-weight:500;"></div>
+
+        <!-- Results Review Section -->
+        <div id="photoResultSection" style="display:none;flex-direction:column;gap:12px;border-top:1px solid var(--border);padding-top:14px;">
+          <details id="photoOcrDetails">
+            <summary style="font-size:13px;font-weight:600;color:var(--accent-indigo);cursor:pointer;">📄 檢視辨識出的圖片日文原文</summary>
+            <div id="photoOcrText" class="photo-ocr-box"></div>
+            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+              <button id="photoOcrSpeakBtn" class="btn btn-sm" type="button">🔊 朗讀原文</button>
+              <button id="photoSendToReadingBtn" class="btn btn-sm btn-primary" type="button">📖 送至「文章精讀」閱讀</button>
+            </div>
+          </details>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span id="photoResultSummary" style="font-size:13.5px;font-weight:700;color:var(--accent-indigo);"></span>
+            <div style="display:flex;gap:6px;">
+              <button id="photoSelectAllBtn" class="btn btn-sm" type="button">全選</button>
+              <button id="photoDeselectAllBtn" class="btn btn-sm" type="button">取消全選</button>
+            </div>
+          </div>
+
+          <div id="photoResultList" class="photo-result-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" data-close-modal="photoModalBackdrop">關閉</button>
+        <button id="savePhotoItemsBtn" class="btn btn-matcha" type="button" disabled>💾 儲存已勾選單字 (0 筆)</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toastContainer" class="toast-container"></div>
 
   <script type="module">
@@ -1690,7 +1899,13 @@ service cloud.firestore {
       fbDb: null,
       fbUnsub: null,
       fbApi: null,
-      selectedText: ""
+      selectedText: "",
+      // Photo-to-Vocab state
+      photoDataUrl: "",
+      photoBase64: "",
+      photoMimeType: "image/jpeg",
+      photoOcrText: "",
+      photoCandidates: []
     };
 
     // -------------------------------------------------------------------------
@@ -2340,6 +2555,157 @@ pitch 為東京音調核整數（0=平板, 1=頭高, 2+=中高/尾高, 文型填
       return arr;
     }
 
+    async function compressImageToDataUrl(file, maxDim = 1600, quality = 0.85) {
+      if (!file || !file.type.startsWith("image/")) {
+        throw new Error("請選擇有效的圖片檔案");
+      }
+      const rawDataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("圖片讀取失敗"));
+        reader.readAsDataURL(file);
+      });
+
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("瀏覽器無法解碼此圖片格式，建議使用 JPG 或 PNG"));
+        el.src = rawDataUrl;
+      });
+
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (Math.max(w, h) > maxDim) {
+        const ratio = maxDim / Math.max(w, h);
+        w = Math.round(w * ratio);
+        h = Math.round(h * ratio);
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const dataUrl = canvas.toDataURL("image/jpeg", quality);
+      const base64 = dataUrl.split(",")[1] || "";
+      const kb = Math.round((base64.length * 3) / 4 / 1024);
+      return { dataUrl, base64, mimeType: "image/jpeg", width: w, height: h, kb };
+    }
+
+    async function callAiVisionJson(promptText, imageDataUrl, base64Data, mimeType = "image/jpeg") {
+      const cfg = getActiveAiConfig();
+      if (!cfg.key) {
+        openSettingsTab("tab-ai");
+        throw new Error(`尚未設定 ${cfg.provider === "openai" ? "OpenAI" : "Gemini"} API Key，請先填入。`);
+      }
+
+      const systemPrompt = "你是精通日文 OCR 辨識、東京標準音調、JLPT N5-N1 分級與台灣繁體中文語感的專業日語教師。你只回傳合法 JSON，不附加任何解釋文字。";
+
+      if (cfg.provider === "openai") {
+        const body = {
+          model: cfg.model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: promptText },
+                { type: "image_url", image_url: { url: imageDataUrl, detail: "high" } }
+              ]
+            }
+          ],
+          response_format: { type: "json_object" }
+        };
+        if (!/^(o1|o3|o4|gpt-5)/i.test(cfg.model)) {
+          body.temperature = 0.2;
+        }
+
+        const res = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${cfg.key}`
+          },
+          body: JSON.stringify(body)
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error?.message || `OpenAI Vision HTTP ${res.status}`);
+        }
+        const rawText = data?.choices?.[0]?.message?.content;
+        if (!rawText) throw new Error("OpenAI 未回傳有效內容");
+        const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+        return JSON.parse(cleaned);
+      } else {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.key)}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: `${systemPrompt}\n\n${promptText}` },
+                { inline_data: { mime_type: mimeType, data: base64Data } }
+              ]
+            }],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: "application/json"
+            }
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data?.error?.message || `Gemini Vision HTTP ${res.status}`);
+        }
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawText) throw new Error("Gemini 未回傳有效內容");
+        const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+        return JSON.parse(cleaned);
+      }
+    }
+
+    async function aiAnalyzePhotoVocab({ dataUrl, base64, mimeType, levelScope, maxCount, hint, useOriginalEx }) {
+      const scopeMap = {
+        N3_UP: "優先篩選 JLPT N3、N2、N1 程度的重點單字、複合動詞、慣用語與句型（略過過於基礎的 N5/N4 日常詞，除非圖片整體偏初級）。",
+        N2_UP: "優先篩選 JLPT N2、N1 與進階書面語／文學／新聞表現。",
+        ALL: "不限 JLPT 級別，全面擷取圖片中有學習價值的日文單字與文法。",
+        CORE: "只精選圖片中最關鍵、最有學習價值的 3～5 個核心單字或文法。"
+      };
+      const prompt = `請仔細辨識這張圖片中的日文文字（包含直書、橫書、字幕、書籍內文、看板或菜單），並從中擷取值得學習的日文單字與文法。
+
+擷取規則：
+1. ${scopeMap[levelScope] || scopeMap.N3_UP}
+2. 最多回傳 ${maxCount} 筆，避免重複詞彙。動詞請還原為辭書形（原形），文法句型請以「〜」標示接續型態（例：〜つつも）。
+3. ${useOriginalEx ? "exampleJp 請盡量直接引用圖片中出現的原句（可略作斷句整理讓句子完整），並於 exampleZh 提供流暢的台灣繁體中文翻譯。" : "請為每個詞彙造一句自然道地的日文例句與繁體中文翻譯。"}
+${hint ? `4. 使用者額外指示：${hint}` : ""}
+
+請嚴格回傳以下 JSON 物件格式：
+{
+  "recognizedText": "圖片中辨識出的完整或主要日文原文（保留段落換行）",
+  "items": [
+    {
+      "word": "標準日文寫法（動詞用原形）",
+      "reading": "純平假名或片假名讀音（不含漢字或括號）",
+      "pitch": 0,
+      "pos": "從以下擇一：名詞、動詞、い形容詞、な形容詞、副詞、文型、慣用語",
+      "level": "從以下擇一：N1、N2、N3、N4、N5",
+      "meaning": "精準簡潔的台灣繁體中文釋義",
+      "nuance": "語感、接續方式或搭配補充（60字內）",
+      "exampleJp": "日文例句",
+      "exampleZh": "例句繁體中文翻譯"
+    }
+  ]
+}
+pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中高/尾高；文型或無固定單一音調填 -1）。若圖片中沒有任何日文文字，items 請回傳空陣列 []。`;
+      return await callAiVisionJson(prompt, dataUrl, base64, mimeType);
+    }
+
+
     // -------------------------------------------------------------------------
     // 8. RFC-4180 CSV Parser for 5,000+ Words Bulk Import
     // -------------------------------------------------------------------------
@@ -2512,6 +2878,7 @@ pitch 為東京音調核整數（0=平板, 1=頭高, 2+=中高/尾高, 文型填
               <p style="font-size:16px;font-weight:700;color:var(--accent-indigo);margin-bottom:8px;">雲端筆記本已連線成功（目前為空）</p>
               <p style="font-size:13px;margin-bottom:16px;">你可以立即新增單字、匯入現有的 CSV / JSON 單字表，或先載入《深夜食堂 S4 EP1》範例單字體驗功能。</p>
               <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+                <button class="btn btn-ai" type="button" data-quick-action="photo">📷 拍照識字新增</button>
                 <button class="btn btn-primary" type="button" data-quick-action="add">＋ 新增第一個單字</button>
                 <button class="btn btn-matcha" type="button" data-quick-action="starter">📚 載入範例單字（9 筆）</button>
                 <button class="btn" type="button" data-quick-action="import">⬆️ 匯入 CSV / JSON</button>
@@ -2795,6 +3162,105 @@ pitch 為東京音調核整數（0=平板, 1=頭高, 2+=中高/尾高, 文型填
       openModal("settingsModalBackdrop");
     }
 
+
+    function resetPhotoModalState() {
+      state.photoDataUrl = "";
+      state.photoBase64 = "";
+      state.photoMimeType = "image/jpeg";
+      state.photoOcrText = "";
+      state.photoCandidates = [];
+      document.getElementById("photoEmptyPrompt").style.display = "flex";
+      document.getElementById("photoPreviewWrap").classList.remove("has-img");
+      document.getElementById("photoPreviewImg").src = "";
+      document.getElementById("photoMetaInfo").textContent = "";
+      document.getElementById("photoStatusText").textContent = "";
+      document.getElementById("photoResultSection").style.display = "none";
+      document.getElementById("photoResultList").innerHTML = "";
+      document.getElementById("runPhotoAiBtn").disabled = true;
+      updatePhotoSaveButton();
+    }
+
+    async function handleIncomingPhotoFile(file) {
+      if (!file) return;
+      const statusEl = document.getElementById("photoStatusText");
+      statusEl.style.color = "var(--accent-indigo)";
+      statusEl.textContent = "正在載入並最佳化圖片解析度...";
+      try {
+        const res = await compressImageToDataUrl(file);
+        state.photoDataUrl = res.dataUrl;
+        state.photoBase64 = res.base64;
+        state.photoMimeType = res.mimeType;
+        document.getElementById("photoPreviewImg").src = res.dataUrl;
+        document.getElementById("photoMetaInfo").textContent = `已最佳化：${res.width} × ${res.height} px（約 ${res.kb} KB）`;
+        document.getElementById("photoEmptyPrompt").style.display = "none";
+        document.getElementById("photoPreviewWrap").classList.add("has-img");
+        document.getElementById("runPhotoAiBtn").disabled = false;
+        document.getElementById("photoResultSection").style.display = "none";
+        state.photoCandidates = [];
+        updatePhotoSaveButton();
+        statusEl.textContent = "圖片已就緒！點擊「✨ 開始 AI 辨識圖片」即可擷取單字。";
+      } catch (err) {
+        statusEl.style.color = "var(--accent-vermilion)";
+        statusEl.textContent = `圖片載入失敗：${err.message}`;
+        showToast(err.message, "error");
+      }
+    }
+
+    function updatePhotoSaveButton() {
+      const checkedCount = state.photoCandidates.filter(c => c._checked).length;
+      const btn = document.getElementById("savePhotoItemsBtn");
+      btn.disabled = checkedCount === 0;
+      btn.textContent = `💾 儲存已勾選單字 (${checkedCount} 筆)`;
+    }
+
+    function renderPhotoCandidates() {
+      const listEl = document.getElementById("photoResultList");
+      const summaryEl = document.getElementById("photoResultSummary");
+      const total = state.photoCandidates.length;
+      const dupCount = state.photoCandidates.filter(c => c._isDup).length;
+      summaryEl.textContent = `辨識到 ${total} 筆單字／文法${dupCount > 0 ? `（其中 ${dupCount} 筆已在單字庫，預設不重複勾選）` : ""}`;
+
+      if (total === 0) {
+        listEl.innerHTML = `<div class="empty-state" style="padding:24px;">未在圖片中偵測到符合條件的日文單字，可試著調寬「擷取難度篩選」或重拍更清晰的照片。</div>`;
+        updatePhotoSaveButton();
+        return;
+      }
+
+      listEl.innerHTML = state.photoCandidates.map((item, idx) => `
+        <label class="photo-item-card ${item._checked ? "checked" : ""}" data-photo-idx="${idx}">
+          <input type="checkbox" data-photo-check="${idx}" ${item._checked ? "checked" : ""} />
+          <div class="photo-item-body">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">
+                <span style="font-family:var(--font-serif);font-size:18px;font-weight:700;color:var(--accent-indigo);">${escapeHtml(item.word)}</span>
+                <span style="font-size:13px;color:var(--ink-secondary);">${escapeHtml(item.reading)}</span>
+                <button class="btn btn-sm btn-icon" type="button" data-speak="${escapeHtml(item.reading || item.word)}" title="朗讀">🔊</button>
+              </div>
+              <div class="badges">
+                ${item._isDup ? `<span class="badge badge-dup">已在單字庫</span>` : ""}
+                <span class="badge badge-${escapeHtml(item.level)}">${escapeHtml(item.level)}</span>
+                <span class="badge badge-pos">${escapeHtml(item.pos)}</span>
+              </div>
+            </div>
+            ${item.pitch >= 0 && item.reading ? renderPitchSvg(item.reading, item.pitch) : ""}
+            <div style="font-size:14px;font-weight:600;color:var(--ink-primary);">${escapeHtml(item.meaning)}</div>
+            ${item.nuance ? `<div style="font-size:12px;color:var(--ink-secondary);">💡 ${escapeHtml(item.nuance)}</div>` : ""}
+            ${item.exampleJp ? `
+              <div class="example-box" style="padding:6px 10px;font-size:12.5px;">
+                <div class="example-jp">
+                  <span>${escapeHtml(item.exampleJp)}</span>
+                  <button class="btn btn-sm btn-icon" type="button" data-speak="${escapeHtml(item.exampleJp)}" style="flex-shrink:0;">🔊</button>
+                </div>
+                ${item.exampleZh ? `<div class="example-zh">${escapeHtml(item.exampleZh)}</div>` : ""}
+              </div>
+            ` : ""}
+          </div>
+        </label>
+      `).join("");
+
+      updatePhotoSaveButton();
+    }
+
     function openWordModal(item = null) {
       document.getElementById("wordModalTitle").textContent = item ? "編輯單字 / 文法" : "新增單字 / 文法";
       document.getElementById("editWordId").value = item?.id || "";
@@ -2878,6 +3344,8 @@ pitch 為東京音調核整數（0=平板, 1=頭高, 2+=中高/尾高, 文型填
         const vg = clone.querySelector("#vocabGrid"); if (vg) vg.innerHTML = "";
         const cr = clone.querySelector("#curatedReadingBox"); if (cr) cr.innerHTML = "";
         const tc = clone.querySelector("#toastContainer"); if (tc) tc.innerHTML = "";
+        const prl = clone.querySelector("#photoResultList"); if (prl) prl.innerHTML = "";
+        const ppi = clone.querySelector("#photoPreviewImg"); if (ppi) ppi.removeAttribute("src");
         clone.querySelectorAll("input, textarea").forEach(el => {
           el.removeAttribute("value");
           if (el.tagName === "TEXTAREA") el.textContent = "";
@@ -2950,6 +3418,201 @@ pitch 為東京音調核整數（0=平板, 1=頭高, 2+=中高/尾高, 文型填
       };
 
       document.getElementById("openAddModalBtn").onclick = () => openWordModal(null);
+      document.getElementById("openPhotoModalBtn").onclick = () => {
+        resetPhotoModalState();
+        openModal("photoModalBackdrop");
+      };
+
+      // Photo Modal: Camera, Gallery, Drag-Drop, Clipboard Paste
+      document.getElementById("triggerCameraBtn").onclick = () => document.getElementById("photoCameraInput").click();
+      document.getElementById("triggerGalleryBtn").onclick = () => document.getElementById("photoFileInput").click();
+      document.getElementById("photoRetakeBtn").onclick = () => document.getElementById("photoCameraInput").click();
+      document.getElementById("photoChangeBtn").onclick = () => document.getElementById("photoFileInput").click();
+      document.getElementById("photoClearBtn").onclick = resetPhotoModalState;
+
+      document.getElementById("photoCameraInput").onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (f) handleIncomingPhotoFile(f);
+        e.target.value = "";
+      };
+      document.getElementById("photoFileInput").onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (f) handleIncomingPhotoFile(f);
+        e.target.value = "";
+      };
+
+      const dropZone = document.getElementById("photoDropZone");
+      ["dragenter", "dragover"].forEach(ev => {
+        dropZone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          dropZone.classList.add("dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach(ev => {
+        dropZone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          dropZone.classList.remove("dragover");
+        });
+      });
+      dropZone.addEventListener("drop", (e) => {
+        const f = e.dataTransfer?.files?.[0];
+        if (f) handleIncomingPhotoFile(f);
+      });
+
+      document.addEventListener("paste", (e) => {
+        if (!document.getElementById("photoModalBackdrop").classList.contains("open")) return;
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        for (const it of items) {
+          if (it.type && it.type.startsWith("image/")) {
+            const file = it.getAsFile();
+            if (file) {
+              e.preventDefault();
+              handleIncomingPhotoFile(file);
+              showToast("已貼上剪貼簿圖片！", "success");
+              break;
+            }
+          }
+        }
+      });
+
+      document.getElementById("runPhotoAiBtn").onclick = async (e) => {
+        if (!state.photoDataUrl) {
+          showToast("請先拍照或選擇圖片", "error");
+          return;
+        }
+        const btn = e.currentTarget;
+        const statusEl = document.getElementById("photoStatusText");
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> AI 辨識圖片中...`;
+        statusEl.style.color = "var(--accent-indigo)";
+        statusEl.textContent = `正在使用 ${state.aiProvider === "openai" ? "OpenAI" : "Gemini"} 視覺模型分析圖片中的日文...`;
+
+        try {
+          const result = await aiAnalyzePhotoVocab({
+            dataUrl: state.photoDataUrl,
+            base64: state.photoBase64,
+            mimeType: state.photoMimeType,
+            levelScope: document.getElementById("photoLevelScope").value,
+            maxCount: Number(document.getElementById("photoMaxCount").value) || 15,
+            hint: document.getElementById("photoHint").value.trim(),
+            useOriginalEx: document.getElementById("photoUseOriginalEx").checked
+          });
+
+          const ocrText = (result?.recognizedText || "").trim();
+          const rawItems = Array.isArray(result?.items) ? result.items : [];
+          state.photoOcrText = ocrText;
+
+          const existingSet = new Set(state.vocab.map(v => v.word.trim().toLowerCase()));
+          state.photoCandidates = rawItems
+            .filter(it => it && it.word && it.meaning)
+            .map(it => {
+              const norm = normalizeVocabItem(it);
+              const isDup = existingSet.has(norm.word.trim().toLowerCase());
+              return { ...norm, _isDup: isDup, _checked: !isDup };
+            });
+
+          const ocrDetails = document.getElementById("photoOcrDetails");
+          if (ocrText) {
+            document.getElementById("photoOcrText").textContent = ocrText;
+            ocrDetails.style.display = "block";
+          } else {
+            ocrDetails.style.display = "none";
+          }
+
+          document.getElementById("photoResultSection").style.display = "flex";
+          renderPhotoCandidates();
+          statusEl.style.color = "var(--accent-matcha)";
+          statusEl.textContent = `✅ 辨識完成！請確認下方勾選的單字後按「儲存已勾選單字」。`;
+        } catch (err) {
+          statusEl.style.color = "var(--accent-vermilion)";
+          statusEl.textContent = `❌ 辨識失敗：${err.message}`;
+          showToast(`圖片辨識失敗：${err.message}`, "error");
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+      };
+
+      document.getElementById("photoResultList").addEventListener("change", (e) => {
+        const cb = e.target.closest("[data-photo-check]");
+        if (!cb) return;
+        const idx = Number(cb.dataset.photoCheck);
+        if (!isNaN(idx) && state.photoCandidates[idx]) {
+          state.photoCandidates[idx]._checked = cb.checked;
+          const card = cb.closest(".photo-item-card");
+          if (card) card.classList.toggle("checked", cb.checked);
+          updatePhotoSaveButton();
+        }
+      });
+
+      document.getElementById("photoSelectAllBtn").onclick = () => {
+        state.photoCandidates.forEach(c => { c._checked = true; });
+        renderPhotoCandidates();
+      };
+      document.getElementById("photoDeselectAllBtn").onclick = () => {
+        state.photoCandidates.forEach(c => { c._checked = false; });
+        renderPhotoCandidates();
+      };
+
+      document.getElementById("photoOcrSpeakBtn").onclick = () => {
+        if (state.photoOcrText) speakJapanese(state.photoOcrText);
+      };
+
+      document.getElementById("photoSendToReadingBtn").onclick = () => {
+        if (!state.photoOcrText) return;
+        document.getElementById("customArticleInput").value = state.photoOcrText;
+        document.getElementById("customReadingRender").textContent = state.photoOcrText;
+        localStorage.setItem(LS_KEYS.CUSTOM_TEXT, state.photoOcrText);
+        // Switch to reading tab & custom article mode
+        state.readingCustomMode = true;
+        document.getElementById("curatedReadingBox").style.display = "none";
+        document.getElementById("customReadingBox").style.display = "block";
+        document.getElementById("toggleTransBtn").style.display = "none";
+        document.getElementById("readingTitle").textContent = "自訂文章精讀";
+        document.getElementById("toggleReadingModeBtn").textContent = "📖 回到精選台詞";
+        document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === "reading"));
+        document.querySelectorAll(".view-section").forEach(s => s.classList.toggle("active", s.id === "view-reading"));
+        closeModal("photoModalBackdrop");
+        showToast("已將辨識原文送至「文章精讀」，可反白詞彙即時查詢！", "success");
+      };
+
+      document.getElementById("savePhotoItemsBtn").onclick = async (e) => {
+        const selected = state.photoCandidates.filter(c => c._checked);
+        if (selected.length === 0) return;
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> 儲存中...`;
+        try {
+          // Separate brand new items (bulk shard save) vs user-force-checked existing items (update)
+          const freshItems = selected.filter(c => !c._isDup);
+          const dupItems = selected.filter(c => c._isDup);
+          let saved = 0;
+
+          if (freshItems.length > 0) {
+            const res = await persistBulkSaveWords(freshItems);
+            saved += res.added;
+          }
+          for (const d of dupItems) {
+            const existing = state.vocab.find(v => v.word.trim().toLowerCase() === d.word.trim().toLowerCase());
+            await persistSaveWord({
+              ...d,
+              id: existing ? existing.id : null,
+              shardId: existing ? existing.shardId : null,
+              mastered: existing ? existing.mastered : false
+            });
+            saved++;
+          }
+
+          closeModal("photoModalBackdrop");
+          showToast(`📷 已將 ${saved} 筆拍照單字存入並同步！`, "success");
+        } catch (err) {
+          showToast(`儲存失敗：${err.message}`, "error");
+          updatePhotoSaveButton();
+        }
+      };
+
       document.getElementById("openBatchModalBtn").onclick = () => {
         document.getElementById("batchStatus").textContent = "";
         openModal("batchModalBackdrop");
@@ -2960,7 +3623,10 @@ pitch 為東京音調核整數（0=平板, 1=頭高, 2+=中高/尾高, 文型填
         const quickBtn = e.target.closest("[data-quick-action]");
         if (quickBtn) {
           const act = quickBtn.dataset.quickAction;
-          if (act === "add") openWordModal(null);
+          if (act === "photo") {
+            resetPhotoModalState();
+            openModal("photoModalBackdrop");
+          } else if (act === "add") openWordModal(null);
           else if (act === "import") openSettingsTab("tab-backup");
           else if (act === "starter") {
             quickBtn.disabled = true;
