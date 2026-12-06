@@ -1113,6 +1113,65 @@
       gap: 6px;
     }
 
+
+    /* Sync Safety Lock Banner & Quick CSV Bar */
+    .sync-safety-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #FDF2EE;
+      border: 1px solid rgba(200, 90, 50, 0.35);
+      border-left: 4px solid var(--accent-vermilion);
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      color: #6E2914;
+      font-size: 13px;
+      box-shadow: var(--shadow-sm);
+    }
+    .sync-safety-banner.visible { display: flex; }
+
+    .list-meta-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .safety-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .safety-stat-card {
+      background: #FAF8F4;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+    .safety-stat-card.danger {
+      background: #FDF2EE;
+      border-color: rgba(200, 90, 50, 0.35);
+    }
+    .safety-stat-num {
+      font-family: var(--font-serif);
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--accent-indigo);
+      line-height: 1.2;
+    }
+    .safety-stat-card.danger .safety-stat-num {
+      color: var(--accent-vermilion);
+    }
+    .safety-stat-label {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-top: 4px;
+    }
+
     @media (max-width: 820px) {
       .reading-layout { grid-template-columns: 1fr; }
       .side-inspector { position: static; }
@@ -1190,9 +1249,25 @@
         </div>
       </div>
 
+      <!-- Sync Safety Lock Alert Banner -->
+      <div id="syncSafetyBanner" class="sync-safety-banner" role="alert">
+        <div>
+          <strong>🛡️ 同步保護已觸發：</strong>
+          <span id="syncSafetyBannerText">雲端單字數比本機少了超過 50 筆，已自動暫停同步以防資料遺失。</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="bannerExportCsvBtn" class="btn btn-sm" type="button">📊 先匯出本機 CSV</button>
+          <button id="bannerResolveSyncBtn" class="btn btn-sm btn-primary" type="button">🔍 檢視並處理同步</button>
+        </div>
+      </div>
+
       <div class="list-meta-bar">
         <span id="listMetaText">載入中...</span>
-        <span id="shardMetaText"></span>
+        <div class="list-meta-right">
+          <span id="shardMetaText"></span>
+          <button id="quickImportCsvBtn" class="btn btn-sm" type="button" title="直接從 CSV 匯入單字（支援多筆例句與 5,000+ 筆）">⬆️ 匯入 CSV</button>
+          <button id="quickExportCsvBtn" class="btn btn-sm" type="button" title="一鍵將目前全部單字匯出為 CSV 備份">📊 匯出 CSV</button>
+        </div>
       </div>
 
       <div id="vocabGrid" class="vocab-grid"></div>
@@ -1596,7 +1671,7 @@ service cloud.firestore {
           </div>
 
           <div class="field-help">
-            CSV 第一列標題支援中英文自動辨識：<code>word</code>（或 單字/日文）、<code>reading</code>（假名/讀音）、<code>meaning</code>（意思/中文）、<code>level</code>（級別）、<code>pos</code>（詞性）、<code>pitch</code>（音調）、<code>nuance</code>（筆記）、<code>exampleJp</code>（例句）、<code>exampleZh</code>（翻譯）。至少需要 <code>word</code> 與 <code>meaning</code>（若沒有表頭則預設第1欄為單字、第2欄為讀音、第3欄為意思）。
+            CSV 第一列標題支援中英文自動辨識：<code>word</code>（單字/日文）、<code>reading</code>（假名/讀音）、<code>meaning</code>（意思/中文）、<code>explanation</code>（簡單不囉嗦解說）、<code>nuance</code>（使用情境/筆記）、<code>level</code>（級別）、<code>pos</code>（詞性）、<code>pitch</code>（音調）、<code>exampleJp</code>／<code>exampleZh</code>（單筆例句），以及 <code>allExamples</code>（完整多筆例句，以 <code>|</code> 分隔，匯出後再匯入可完整還原全部例句與標籤）。
           </div>
 
           <div id="importProgressText" style="font-size:13px;font-weight:600;color:var(--accent-indigo);"></div>
@@ -1823,6 +1898,51 @@ service cloud.firestore {
     </div>
   </div>
 
+  <!-- MODAL 5: Sync Safety Protection Modal (>= 50 words drop blocker) -->
+  <div id="syncSafetyModalBackdrop" class="modal-backdrop">
+    <div class="modal" style="max-width:580px;">
+      <div class="modal-header" style="background:#FDF2EE;border-bottom-color:rgba(200,90,50,0.25);">
+        <h2 style="color:var(--accent-vermilion);">🛡️ 同步安全防護：單字數大幅減少</h2>
+        <button class="btn btn-sm btn-icon" data-close-modal="syncSafetyModalBackdrop">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-banner warn">
+          系統偵測到本次雲端資料比你目前本機單字<strong>少了 50 個以上</strong>，為避免誤刪或覆蓋珍貴單字庫，<strong>已自動阻擋本次同步</strong>（你的本機資料完好無損）。
+        </div>
+
+        <div class="safety-stat-grid">
+          <div class="safety-stat-card">
+            <div id="safetyLocalCount" class="safety-stat-num">0</div>
+            <div class="safety-stat-label">目前本機保留（筆）</div>
+          </div>
+          <div class="safety-stat-card">
+            <div id="safetyCloudCount" class="safety-stat-num">0</div>
+            <div class="safety-stat-label">雲端回傳筆數（筆）</div>
+          </div>
+          <div class="safety-stat-card danger">
+            <div id="safetyDiffCount" class="safety-stat-num">-0</div>
+            <div class="safety-stat-label">短少單字數（筆）</div>
+          </div>
+        </div>
+
+        <div style="font-size:13px;color:var(--ink-secondary);line-height:1.65;">
+          請先確認原因，再選擇接下來的處理方式：
+          <ul style="padding-left:18px;margin-top:6px;display:flex;flex-direction:column;gap:4px;">
+            <li><strong>若是不小心誤刪或雲端異常：</strong>請按「🛡️ 以本機資料救回雲端」，將本機單字安全合併回寫雲端。</li>
+            <li><strong>若是切換到新筆記本或刻意大量清除：</strong>請按「⚠️ 強制以雲端覆蓋本機」解除阻擋並恢復同步。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button id="safetyExportCsvBtn" class="btn" type="button">📊 先匯出本機 CSV 備份</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="safetyAcceptCloudBtn" class="btn btn-danger-ghost" type="button">⚠️ 強制以雲端覆蓋本機</button>
+          <button id="safetyRestoreCloudBtn" class="btn btn-matcha" type="button">🛡️ 以本機資料救回雲端</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toastContainer" class="toast-container"></div>
 
   <script type="module">
@@ -1843,8 +1963,9 @@ service cloud.firestore {
       "notebookId": "kumo-main"
     }/*__BAKED_CONFIG_END__*/;
 
-    const SHARD_SIZE = 200; // 每 200 筆打包為 1 份 Firestore 文件（5,000 筆 = 25 份文件）
-    const PAGE_SIZE = 50;   // 畫面每次渲染 50 張卡片，確保 5,000+ 筆仍滑順不卡頓
+    const SHARD_SIZE = 200;          // 每 200 筆打包為 1 份 Firestore 文件（5,000 筆 = 25 份文件）
+    const PAGE_SIZE = 50;            // 畫面每次渲染 50 張卡片，確保 5,000+ 筆仍滑順不卡頓
+    const SYNC_DROP_THRESHOLD = 50;  // 若雲端回傳單字數比本機少 >= 50 筆，自動阻擋同步
 
     // -------------------------------------------------------------------------
     // 1. Starter Data & Reading Data
@@ -2140,7 +2261,10 @@ service cloud.firestore {
       photoOcrText: "",
       photoCandidates: [],
       photoBookExamples: [], // [{ jp, zh, tag, checked }]
-      photoBookExistingId: null
+      photoBookExistingId: null,
+      // Sync Safety Lock state
+      syncBlocked: false,
+      blockedCloudSnapshot: null // { items, counts, localCount, cloudCount, diff }
     };
 
     // -------------------------------------------------------------------------
@@ -2516,6 +2640,32 @@ service cloud.firestore {
           });
           allItems.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
+          // Sync Safety Lock: block automatic sync if cloud count drops >= 50 compared to current local count
+          const localCount = state.vocab.length;
+          const cloudCount = allItems.length;
+          const drop = localCount - cloudCount;
+          if (localCount >= SYNC_DROP_THRESHOLD && drop >= SYNC_DROP_THRESHOLD) {
+            const wasAlreadyBlocked = state.syncBlocked;
+            state.syncBlocked = true;
+            state.blockedCloudSnapshot = { items: allItems, counts, localCount, cloudCount, diff: drop };
+            updateSyncBadge("error", `🛡️ 同步已阻擋（少 ${drop} 字）`);
+            updateSyncSafetyUI();
+            if (!wasAlreadyBlocked) {
+              openModal("syncSafetyModalBackdrop");
+              showToast(`🛡️ 同步已阻擋：雲端比本機少了 ${drop} 個單字！`, "error");
+            }
+            return;
+          }
+
+          // If previously blocked and cloud count recovered, auto-resume cleanly
+          if (state.syncBlocked) {
+            state.syncBlocked = false;
+            state.blockedCloudSnapshot = null;
+            updateSyncSafetyUI();
+            closeModal("syncSafetyModalBackdrop");
+            showToast("✅ 雲端單字數已恢復正常，自動恢復同步！", "success");
+          }
+
           state.mode = "cloud";
           state.shardCounts = counts;
           state.vocab = allItems;
@@ -2543,6 +2693,116 @@ service cloud.firestore {
       }
     }
 
+
+    function updateSyncSafetyUI() {
+      const banner = document.getElementById("syncSafetyBanner");
+      if (!state.syncBlocked || !state.blockedCloudSnapshot) {
+        banner.classList.remove("visible");
+        return;
+      }
+      const { localCount, cloudCount, diff } = state.blockedCloudSnapshot;
+      document.getElementById("syncSafetyBannerText").textContent =
+        `目前本機有 ${localCount.toLocaleString()} 筆，雲端僅 ${cloudCount.toLocaleString()} 筆（少了 ${diff.toLocaleString()} 筆，達 ${SYNC_DROP_THRESHOLD} 筆保護門檻），已暫停同步以保護本機資料。`;
+      document.getElementById("safetyLocalCount").textContent = localCount.toLocaleString();
+      document.getElementById("safetyCloudCount").textContent = cloudCount.toLocaleString();
+      document.getElementById("safetyDiffCount").textContent = `-${diff.toLocaleString()}`;
+      banner.classList.add("visible");
+    }
+
+    async function forceAcceptCloudSnapshot() {
+      if (!state.blockedCloudSnapshot) return;
+      const { items, counts, localCount, cloudCount, diff } = state.blockedCloudSnapshot;
+      if (!confirm(`確定要以雲端的 ${cloudCount.toLocaleString()} 筆資料覆蓋本機的 ${localCount.toLocaleString()} 筆嗎？\n\n這會讓本機減少 ${diff.toLocaleString()} 個單字（建議先匯出 CSV 備份）。`)) {
+        return;
+      }
+      state.syncBlocked = false;
+      state.blockedCloudSnapshot = null;
+      state.mode = "cloud";
+      state.shardCounts = counts;
+      state.vocab = items;
+      await saveLocalVocab();
+      updateSyncSafetyUI();
+      closeModal("syncSafetyModalBackdrop");
+      const shardTotal = Object.keys(counts).length;
+      updateSyncBadge("online", `☁️ 雲端同步 (${state.notebookId})`);
+      document.getElementById("shardMetaText").textContent = `雲端分塊：${shardTotal} 份文件（省讀寫模式）`;
+      renderAll();
+      showToast("已解除同步阻擋並以雲端資料更新本機", "success");
+    }
+
+    async function restoreLocalToCloudFromSafetyLock() {
+      if (!state.fbDb || !state.fbApi || !state.blockedCloudSnapshot) {
+        showToast("尚未連線至 Firebase，無法回寫雲端", "error");
+        return;
+      }
+      const btn = document.getElementById("safetyRestoreCloudBtn");
+      const origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> 正在分塊救回雲端...`;
+
+      try {
+        const fs = state.fbApi;
+        const cloudItems = state.blockedCloudSnapshot.items || [];
+        const cloudWordSet = new Set(cloudItems.map(v => v.word.trim().toLowerCase()));
+        const missingOnCloud = state.vocab.filter(v => !cloudWordSet.has(v.word.trim().toLowerCase()));
+
+        if (missingOnCloud.length === 0) {
+          state.syncBlocked = false;
+          state.blockedCloudSnapshot = null;
+          updateSyncSafetyUI();
+          closeModal("syncSafetyModalBackdrop");
+          showToast("雲端資料已與本機一致，已恢復同步", "success");
+          return;
+        }
+
+        const simulatedCounts = { ...(state.blockedCloudSnapshot.counts || {}) };
+        const shardPayloads = {};
+
+        const getNextShard = () => {
+          const names = Object.keys(simulatedCounts).sort();
+          for (const n of names) {
+            if ((simulatedCounts[n] || 0) < SHARD_SIZE) return n;
+          }
+          let idx = names.length;
+          while (simulatedCounts[`shard_${String(idx).padStart(3, "0")}`] !== undefined) idx++;
+          const fresh = `shard_${String(idx).padStart(3, "0")}`;
+          simulatedCounts[fresh] = 0;
+          return fresh;
+        };
+
+        for (const item of missingOnCloud) {
+          const sid = getNextShard();
+          if (!shardPayloads[sid]) shardPayloads[sid] = {};
+          const safeId = item.id || makeSafeId("r");
+          shardPayloads[sid][safeId] = stripShardMetaForDoc(item);
+          simulatedCounts[sid] = (simulatedCounts[sid] || 0) + 1;
+        }
+
+        const shardIds = Object.keys(shardPayloads);
+        const BATCH_SHARD_LIMIT = 10;
+        for (let i = 0; i < shardIds.length; i += BATCH_SHARD_LIMIT) {
+          const slice = shardIds.slice(i, i + BATCH_SHARD_LIMIT);
+          const batch = fs.writeBatch(state.fbDb);
+          for (const sid of slice) {
+            const ref = fs.doc(state.fbDb, "notebooks", state.notebookId, "shards", sid);
+            batch.set(ref, { items: shardPayloads[sid], updatedAt: Date.now() }, { merge: true });
+          }
+          await batch.commit();
+        }
+
+        state.syncBlocked = false;
+        state.blockedCloudSnapshot = null;
+        updateSyncSafetyUI();
+        closeModal("syncSafetyModalBackdrop");
+        showToast(`🛡️ 已將本機 ${missingOnCloud.length.toLocaleString()} 筆單字安全救回雲端並恢復同步！`, "success");
+      } catch (err) {
+        showToast(`救回雲端失敗：${err.message}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+
     async function persistSaveWord(rawItem) {
       const existing = rawItem.id ? state.vocab.find(v => v.id === rawItem.id) : null;
       const item = normalizeVocabItem({
@@ -2553,7 +2813,7 @@ service cloud.firestore {
         updatedAt: Date.now()
       });
 
-      if (state.mode === "cloud" && state.fbDb && state.fbApi) {
+      if (state.mode === "cloud" && !state.syncBlocked && state.fbDb && state.fbApi) {
         const fs = state.fbApi;
         const targetShard = pickTargetShardId(item.shardId);
         const shardRef = fs.doc(state.fbDb, "notebooks", state.notebookId, "shards", targetShard);
@@ -2591,7 +2851,7 @@ service cloud.firestore {
       }
       if (newItems.length === 0) return { added: 0, skipped: rawItems.length };
 
-      if (state.mode === "cloud" && state.fbDb && state.fbApi) {
+      if (state.mode === "cloud" && !state.syncBlocked && state.fbDb && state.fbApi) {
         const fs = state.fbApi;
         // Pack newItems into shards of up to SHARD_SIZE
         const simulatedCounts = { ...state.shardCounts };
@@ -2643,7 +2903,7 @@ service cloud.firestore {
     async function persistDeleteWord(id) {
       const target = state.vocab.find(v => v.id === id);
       if (!target) return;
-      if (state.mode === "cloud" && state.fbDb && state.fbApi && target.shardId) {
+      if (state.mode === "cloud" && !state.syncBlocked && state.fbDb && state.fbApi && target.shardId) {
         const fs = state.fbApi;
         const ref = fs.doc(state.fbDb, "notebooks", state.notebookId, "shards", target.shardId);
         await fs.updateDoc(ref, {
@@ -2661,7 +2921,7 @@ service cloud.firestore {
       const target = state.vocab.find(v => v.id === id);
       if (!target) return;
       const reviewCount = incReview ? (Number(target.reviewCount || 0) + 1) : Number(target.reviewCount || 0);
-      if (state.mode === "cloud" && state.fbDb && state.fbApi && target.shardId) {
+      if (state.mode === "cloud" && !state.syncBlocked && state.fbDb && state.fbApi && target.shardId) {
         const fs = state.fbApi;
         const ref = fs.doc(state.fbDb, "notebooks", state.notebookId, "shards", target.shardId);
         await fs.updateDoc(ref, {
@@ -3057,6 +3317,33 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
       return rows.filter(r => r.some(c => c.trim() !== ""));
     }
 
+    function parseAllExamplesCell(rawCell) {
+      const text = String(rawCell || "").trim();
+      if (!text) return [];
+      const segments = text.split(/\s*\|\|?\s*/).map(s => s.trim()).filter(Boolean);
+      const result = [];
+      for (const seg of segments) {
+        let rest = seg;
+        let tag = "";
+        const tagMatch = rest.match(/^\[([^\]]+)\]\s*/);
+        if (tagMatch) {
+          tag = tagMatch[1].trim();
+          rest = rest.slice(tagMatch[0].length).trim();
+        }
+        let jp = rest;
+        let zh = "";
+        const zhMatch = rest.match(/(?:（([^（）]+)）|\(([^()]+)\))\s*$/);
+        if (zhMatch) {
+          zh = (zhMatch[1] ?? zhMatch[2] ?? "").trim();
+          jp = rest.slice(0, zhMatch.index).trim();
+        }
+        if (jp || zh) {
+          result.push(tag ? { jp, zh, tag } : { jp, zh });
+        }
+      }
+      return result;
+    }
+
     function csvRowsToVocabItems(rows) {
       if (rows.length === 0) return [];
       const firstRow = rows[0].map(c => c.trim().toLowerCase());
@@ -3071,6 +3358,7 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
         nuance: ["nuance", "context", "usagecontext", "使用情境", "情境", "note", "notes", "memo", "筆記", "語感", "備註", "補充"],
         exampleJp: ["examplejp", "example_jp", "example", "sentence", "例句", "日文例句", "例文"],
         exampleZh: ["examplezh", "example_zh", "example_translation", "翻譯", "例句翻譯", "例句中文"],
+        allExamples: ["allexamples", "all_examples", "examples", "全部例句", "多筆例句"],
         mastered: ["mastered", "done", "已掌握", "掌握"]
       };
 
@@ -3082,7 +3370,6 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
 
       let startRow = 1;
       if (colIndex.word === undefined && colIndex.meaning === undefined) {
-        // Headerless fallback: col0=word, col1=reading, col2=meaning, col3=level, col4=exampleJp, col5=exampleZh
         startRow = 0;
         colIndex.word = 0;
         if (rows[0].length === 2) {
@@ -3103,6 +3390,14 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
         const word = get("word");
         const meaning = get("meaning") || "（待補釋義）";
         if (!word) continue;
+
+        const parsedMulti = parseAllExamplesCell(get("allExamples"));
+        const singleJp = get("exampleJp");
+        const singleZh = get("exampleZh");
+        const examples = parsedMulti.length > 0
+          ? parsedMulti
+          : ((singleJp || singleZh) ? [{ jp: singleJp, zh: singleZh }] : []);
+
         items.push({
           word,
           reading: get("reading"),
@@ -3112,12 +3407,50 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
           meaning,
           explanation: get("explanation"),
           nuance: get("nuance"),
-          exampleJp: get("exampleJp"),
-          exampleZh: get("exampleZh"),
-          mastered: get("mastered") === "true" || get("mastered") === "1"
+          exampleJp: examples[0]?.jp || singleJp,
+          exampleZh: examples[0]?.zh || singleZh,
+          examples,
+          mastered: get("mastered").toLowerCase() === "true" || get("mastered") === "1"
         });
       }
       return items;
+    }
+
+    function exportVocabToCsv() {
+      const headers = ["word", "reading", "pitch", "pos", "level", "meaning", "explanation", "nuance", "exampleJp", "exampleZh", "allExamples", "mastered"];
+      const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const rows = [headers.join(","), ...state.vocab.map(it => headers.map(h => {
+        if (h === "allExamples") {
+          return esc((it.examples || []).map(e => `${e.tag ? `[${e.tag}] ` : ""}${e.jp || ""}${e.zh ? `（${e.zh}）` : ""}`).join(" | "));
+        }
+        return esc(it[h]);
+      }).join(","))];
+      const date = new Date().toISOString().slice(0, 10);
+      downloadFile(`kotobacho-vocab-${date}.csv`, "\uFEFF" + rows.join("\n"), "text/csv;charset=utf-8");
+      showToast(`已匯出 ${state.vocab.length.toLocaleString()} 筆 CSV（含完整多筆例句）`, "success");
+    }
+
+    async function handleCsvFileImport(file) {
+      if (!file) return;
+      const prog = document.getElementById("importProgressText");
+      if (prog) prog.textContent = "正在解析 CSV 檔案...";
+      showToast("正在解析並匯入 CSV...");
+      try {
+        const text = await file.text();
+        const rows = parseCsvText(text);
+        const items = csvRowsToVocabItems(rows);
+        if (items.length === 0) throw new Error("未在 CSV 中找到有效單字列");
+        if (prog) prog.textContent = `解析完成（共 ${items.length.toLocaleString()} 筆），正在分塊寫入...`;
+        const res = await persistBulkSaveWords(items, (done, total) => {
+          if (prog) prog.textContent = `雲端寫入進度：${done} / ${total} 個分塊...`;
+        });
+        const msg = `匯入完成：新增 ${res.added.toLocaleString()} 筆，跳過重複 ${res.skipped.toLocaleString()} 筆。`;
+        if (prog) prog.textContent = `✅ ${msg}`;
+        showToast(msg, "success");
+      } catch (err) {
+        if (prog) prog.textContent = `❌ 匯入失敗：${err.message}`;
+        showToast(`CSV 匯入失敗：${err.message}`, "error");
+      }
     }
 
     // -------------------------------------------------------------------------
@@ -3895,6 +4228,7 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
         const ppi = clone.querySelector("#photoPreviewImg"); if (ppi) ppi.removeAttribute("src");
         const pbl = clone.querySelector("#pbExamplesList"); if (pbl) pbl.innerHTML = "";
         const fex = clone.querySelector("#fExamplesEditor"); if (fex) fex.innerHTML = "";
+        const ssb = clone.querySelector("#syncSafetyBanner"); if (ssb) ssb.classList.remove("visible");
         clone.querySelectorAll("input, textarea").forEach(el => {
           el.removeAttribute("value");
           if (el.tagName === "TEXTAREA") el.textContent = "";
@@ -3914,7 +4248,14 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
     // 11. Event Bindings
     // -------------------------------------------------------------------------
     function bindEvents() {
-      document.getElementById("syncStatusPill").onclick = () => openSettingsTab("tab-firebase");
+      document.getElementById("syncStatusPill").onclick = () => {
+        if (state.syncBlocked) {
+          updateSyncSafetyUI();
+          openModal("syncSafetyModalBackdrop");
+        } else {
+          openSettingsTab("tab-firebase");
+        }
+      };
       document.getElementById("openSettingsBtn").onclick = () => openSettingsTab("tab-ai");
 
       document.getElementById("toggleFuriganaBtn").onclick = (e) => {
@@ -4728,6 +5069,9 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
         localStorage.removeItem(LS_KEYS.NOTEBOOK_ID);
         state.firebaseConfig = null;
         state.notebookId = "";
+        state.syncBlocked = false;
+        state.blockedCloudSnapshot = null;
+        updateSyncSafetyUI();
         await connectFirebase();
         populateSettingsFields();
         showToast("已切回本機離線模式");
@@ -4766,29 +5110,23 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
         }
       };
 
+      // Main Screen One-Click CSV + Sync Safety Banner & Modal Bindings
+      document.getElementById("quickImportCsvBtn").onclick = () => document.getElementById("importCsvInput").click();
+      document.getElementById("quickExportCsvBtn").onclick = exportVocabToCsv;
+      document.getElementById("bannerExportCsvBtn").onclick = exportVocabToCsv;
+      document.getElementById("bannerResolveSyncBtn").onclick = () => {
+        updateSyncSafetyUI();
+        openModal("syncSafetyModalBackdrop");
+      };
+      document.getElementById("safetyExportCsvBtn").onclick = exportVocabToCsv;
+      document.getElementById("safetyAcceptCloudBtn").onclick = forceAcceptCloudSnapshot;
+      document.getElementById("safetyRestoreCloudBtn").onclick = restoreLocalToCloudFromSafetyLock;
+
       // Settings: Bulk CSV / JSON Import & Export
       document.getElementById("importCsvInput").onchange = async (e) => {
         const file = e.target.files?.[0];
-        if (!file) return;
-        const prog = document.getElementById("importProgressText");
-        prog.textContent = "正在解析 CSV 檔案...";
-        try {
-          const text = await file.text();
-          const rows = parseCsvText(text);
-          const items = csvRowsToVocabItems(rows);
-          if (items.length === 0) throw new Error("未在 CSV 中找到有效單字列");
-          prog.textContent = `解析完成（共 ${items.length.toLocaleString()} 筆），正在分塊寫入...`;
-          const res = await persistBulkSaveWords(items, (done, total) => {
-            prog.textContent = `雲端寫入進度：${done} / ${total} 個分塊...`;
-          });
-          prog.textContent = `✅ 匯入完成：新增 ${res.added.toLocaleString()} 筆，跳過重複 ${res.skipped.toLocaleString()} 筆。`;
-          showToast(`成功匯入 ${res.added.toLocaleString()} 筆單字！`, "success");
-        } catch (err) {
-          prog.textContent = `❌ 匯入失敗：${err.message}`;
-          showToast(`CSV 匯入失敗：${err.message}`, "error");
-        } finally {
-          e.target.value = "";
-        }
+        if (file) await handleCsvFileImport(file);
+        e.target.value = "";
       };
 
       document.getElementById("importJsonInput").onchange = async (e) => {
@@ -4820,24 +5158,13 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
         showToast(`已匯出 ${state.vocab.length.toLocaleString()} 筆 JSON 備份`, "success");
       };
 
-      document.getElementById("exportCsvBtn").onclick = () => {
-        const headers = ["word", "reading", "pitch", "pos", "level", "meaning", "explanation", "nuance", "exampleJp", "exampleZh", "allExamples", "mastered"];
-        const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-        const rows = [headers.join(","), ...state.vocab.map(it => headers.map(h => {
-          if (h === "allExamples") {
-            return esc((it.examples || []).map(e => `${e.tag ? `[${e.tag}] ` : ""}${e.jp}（${e.zh}）`).join(" | "));
-          }
-          return esc(it[h]);
-        }).join(","))];
-        const date = new Date().toISOString().slice(0, 10);
-        downloadFile(`kotobacho-vocab-${date}.csv`, "\uFEFF" + rows.join("\n"), "text/csv;charset=utf-8");
-        showToast(`已匯出 ${state.vocab.length.toLocaleString()} 筆 CSV`, "success");
-      };
+      document.getElementById("exportCsvBtn").onclick = exportVocabToCsv;
 
       document.getElementById("downloadCsvTemplateBtn").onclick = () => {
-        const sample = "\uFEFFword,reading,pitch,pos,level,meaning,nuance,exampleJp,exampleZh\n齟齬,そご,1,名詞,N1,意見不合、齟齬,偏書面語；常用「齟齬が生じる」,双方の認識に齟齬が生じた。,雙方的認知出現了落差。\n";
+        const sample = "\uFEFFword,reading,pitch,pos,level,meaning,explanation,nuance,exampleJp,exampleZh,allExamples\n"
+          + "うきうき,うきうき,1,擬聲擬態語,N3,高興到跳起來、喜形於色的樣子,「うき」是從動詞「浮く」過來的，形容高興到飛到天上的樣子。,① 心中很高興、喜形於色的樣子,うきうきと海に出かける。,抱著高興的心情去海邊,\"うきうきと海に出かける。（抱著高興的心情去海邊） | [最常用的一句話] もううきうきした気分だ！（真是高興到不行啊！）\"\n";
         downloadFile("kotobacho-import-template.csv", sample, "text/csv;charset=utf-8");
-        showToast("已下載 CSV 匯入範本", "success");
+        showToast("已下載新版 CSV 匯入範本（含解說與多筆例句欄）", "success");
       };
 
       document.getElementById("resetStarterBtn").onclick = async () => {
