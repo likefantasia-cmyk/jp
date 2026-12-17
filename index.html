@@ -736,9 +736,14 @@
       color: var(--accent-indigo);
     }
 
+    body.modal-open {
+      overflow: hidden;
+    }
     .modal-body {
       padding: 20px 22px;
       overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -2264,7 +2269,8 @@ service cloud.firestore {
       photoBookExistingId: null,
       // Sync Safety Lock state
       syncBlocked: false,
-      blockedCloudSnapshot: null // { items, counts, localCount, cloudCount, diff }
+      blockedCloudSnapshot: null, // { items, counts, localCount, cloudCount, diff }
+      wordModalInitialSnapshot: ""
     };
 
     // -------------------------------------------------------------------------
@@ -3782,8 +3788,23 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
     // -------------------------------------------------------------------------
     // 10. Modals & Settings UI Helpers
     // -------------------------------------------------------------------------
-    function openModal(id) { document.getElementById(id).classList.add("open"); }
-    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+    function syncBodyScrollLock() {
+      const anyOpen = Boolean(document.querySelector(".modal-backdrop.open"));
+      document.body.classList.toggle("modal-open", anyOpen);
+    }
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.add("open");
+      const body = el.querySelector(".modal-body");
+      if (body) body.scrollTop = 0;
+      syncBodyScrollLock();
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("open");
+      syncBodyScrollLock();
+    }
 
     function populateAiProviderUI(provider) {
       const modelSel = document.getElementById("aiModelSelect");
@@ -4155,8 +4176,23 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
         : ((item?.exampleJp || item?.exampleZh) ? [{ jp: item.exampleJp || "", zh: item.exampleZh || "", tag: "" }] : []);
       renderWordExamplesEditor(exs);
       updateFormPitchPreview();
+      state.wordModalInitialSnapshot = getWordModalFormSnapshot();
       openModal("wordModalBackdrop");
       setTimeout(() => document.getElementById("fWord").focus(), 50);
+    }
+
+    function getWordModalFormSnapshot() {
+      return JSON.stringify({
+        word: document.getElementById("fWord")?.value || "",
+        reading: document.getElementById("fReading")?.value || "",
+        pitch: document.getElementById("fPitch")?.value || "",
+        pos: document.getElementById("fPos")?.value || "",
+        level: document.getElementById("fLevel")?.value || "",
+        meaning: document.getElementById("fMeaning")?.value || "",
+        explanation: document.getElementById("fExplanation")?.value || "",
+        nuance: document.getElementById("fNuance")?.value || "",
+        examples: collectWordExamplesFromEditor()
+      });
     }
 
     function updateFormPitchPreview() {
@@ -4221,6 +4257,7 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
       if (!sourceHtml || !sourceHtml.includes("__BAKED_CONFIG_START__")) {
         const clone = document.documentElement.cloneNode(true);
         clone.querySelectorAll(".modal-backdrop").forEach(el => el.classList.remove("open"));
+        const bodyClone = clone.querySelector("body"); if (bodyClone) bodyClone.classList.remove("modal-open");
         const vg = clone.querySelector("#vocabGrid"); if (vg) vg.innerHTML = "";
         const cr = clone.querySelector("#curatedReadingBox"); if (cr) cr.innerHTML = "";
         const tc = clone.querySelector("#toastContainer"); if (tc) tc.innerHTML = "";
@@ -4281,11 +4318,40 @@ pitch 規則：填入東京標準音調核整數（0=平板、1=頭高、2+=中�
       });
 
       document.querySelectorAll("[data-close-modal]").forEach(btn => {
-        btn.onclick = () => closeModal(btn.dataset.closeModal);
+        btn.onclick = () => {
+          const targetId = btn.dataset.closeModal;
+          if (targetId === "wordModalBackdrop") {
+            const isDirty = getWordModalFormSnapshot() !== state.wordModalInitialSnapshot;
+            if (isDirty && !confirm("表單中尚有未儲存的內容，確定要關閉視窗嗎？")) {
+              return;
+            }
+          }
+          closeModal(targetId);
+        };
       });
+
+      // Prevent accidental dismissal on input/editing modals:
+      // Only settingsModalBackdrop allows backdrop click-to-close, and ONLY when both pointerdown & click occur on the backdrop itself (fixes drag-select overshoot).
+      const LOCKED_BACKDROP_MODALS = new Set([
+        "wordModalBackdrop",
+        "batchModalBackdrop",
+        "photoModalBackdrop",
+        "syncSafetyModalBackdrop"
+      ]);
       document.querySelectorAll(".modal-backdrop").forEach(bd => {
+        let downOnBackdrop = false;
+        bd.addEventListener("pointerdown", (e) => {
+          downOnBackdrop = (e.target === bd);
+        });
         bd.addEventListener("click", (e) => {
-          if (e.target === bd) bd.classList.remove("open");
+          if (LOCKED_BACKDROP_MODALS.has(bd.id)) {
+            downOnBackdrop = false;
+            return;
+          }
+          if (downOnBackdrop && e.target === bd) {
+            closeModal(bd.id);
+          }
+          downOnBackdrop = false;
         });
       });
 
